@@ -3,30 +3,28 @@ package com.clanguests;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
-import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Type;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.client.RuneLite;
+import net.runelite.client.util.Filepath;
 
 /**
- * Persists the join/leave history to ~/.runelite/clan-guests/history.json.
+ * Persists the join/leave history as history.json in the plugin's data directory.
+ * All methods do disk IO and must not be called on the client thread.
  */
 @Slf4j
 @Singleton
 class GuestHistoryStore
 {
-	private static final File DIR = new File(RuneLite.RUNELITE_DIR, "clan-guests");
-	private static final File FILE = new File(DIR, "history.json");
+	private static final String FILE_NAME = "history.json";
+	private static final String TEMP_FILE_NAME = "history.json.tmp";
 	private static final Type LIST_TYPE = new TypeToken<List<GuestEvent>>()
 	{
 	}.getType();
@@ -39,14 +37,15 @@ class GuestHistoryStore
 		this.gson = gson;
 	}
 
-	List<GuestEvent> load()
+	List<GuestEvent> load(Filepath directory)
 	{
-		if (!FILE.exists())
+		Filepath file = directory.joinSegment(FILE_NAME);
+		if (!file.exists())
 		{
 			return new ArrayList<>();
 		}
 
-		try (Reader reader = Files.newBufferedReader(FILE.toPath(), StandardCharsets.UTF_8))
+		try (Reader reader = file.openBufferedReader())
 		{
 			List<GuestEvent> events = gson.fromJson(reader, LIST_TYPE);
 			if (events == null)
@@ -63,39 +62,23 @@ class GuestHistoryStore
 		}
 	}
 
-	synchronized void save(List<GuestEvent> events)
+	synchronized void save(Filepath directory, List<GuestEvent> events)
 	{
-		if (!DIR.exists() && !DIR.mkdirs())
-		{
-			log.warn("Unable to create directory {}", DIR);
-			return;
-		}
+		Filepath file = directory.joinSegment(FILE_NAME);
+		Filepath temp = directory.joinSegment(TEMP_FILE_NAME);
 
-		File tmp = new File(DIR, "history.json.tmp");
-		try (Writer writer = Files.newBufferedWriter(tmp.toPath(), StandardCharsets.UTF_8))
+		try
 		{
-			gson.toJson(events, LIST_TYPE, writer);
+			directory.createDirectories();
+			try (Writer writer = temp.openBufferedWriter())
+			{
+				gson.toJson(events, LIST_TYPE, writer);
+			}
+			temp.moveTo(file, StandardCopyOption.REPLACE_EXISTING);
 		}
 		catch (IOException ex)
 		{
 			log.warn("Unable to save clan guest history", ex);
-			return;
-		}
-
-		try
-		{
-			Files.move(tmp.toPath(), FILE.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-		}
-		catch (IOException ex)
-		{
-			try
-			{
-				Files.move(tmp.toPath(), FILE.toPath(), StandardCopyOption.REPLACE_EXISTING);
-			}
-			catch (IOException ex2)
-			{
-				log.warn("Unable to save clan guest history", ex2);
-			}
 		}
 	}
 }

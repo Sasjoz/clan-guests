@@ -9,7 +9,7 @@ A [RuneLite](https://runelite.net) plugin that records guests joining and leavin
 - "Guests online now" list showing who is currently in chat as a guest
 - Search by player name and filter by joins/leaves
 - Right-click an entry to copy the name, show that player's history, or remove the entry
-- History is saved between sessions in `.runelite/clan-guests/history.json`
+- History is saved between sessions in the plugin data folder (`.runelite/plugin-data/clan-guests/history.json`)
 - Optional: track the clan chat you are visiting as a guest, record all members (not just guests), and post a chat message on each join/leave
 
 ## Settings
@@ -33,9 +33,10 @@ Requires JDK 11.
 ./gradlew build
 ```
 
-Run RuneLite with the plugin loaded by running `ClanGuestsPluginTest` from your IDE (add `-ea` to VM options and `--developer-mode` to program arguments), or build a runnable jar:
+Launch RuneLite with the plugin loaded:
 
 ```
-./gradlew shadowJar
-java -ea -jar build/libs/clan-guests-1.0.0-all.jar --developer-mode
+./gradlew run
 ```
+
+To log in with a Jagex account, follow https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts.

@@ -3,6 +3,7 @@ package com.clanguests;
 import com.google.inject.Provides;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
@@ -32,6 +33,7 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.util.Filepath;
 import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.Text;
 
@@ -39,7 +41,9 @@ import net.runelite.client.util.Text;
 @PluginDescriptor(
 	name = "Clan Guests",
 	description = "Logs guests joining and leaving your clan chat and shows a timestamped history",
-	tags = {"clan", "guest", "chat", "cc", "history", "log", "join", "leave"}
+	tags = {"clan", "guest", "chat", "cc", "history", "log", "join", "leave"},
+	internalName = "clan-guests",
+	legacyDataDirectory = "clan-guests"
 )
 public class ClanGuestsPlugin extends Plugin
 {
@@ -74,6 +78,16 @@ public class ClanGuestsPlugin extends Plugin
 	 */
 	private final List<GuestEvent> history = new ArrayList<>();
 
+	/**
+	 * Plugin data directory; null until the history has been loaded. Guarded by {@code this}.
+	 */
+	private Filepath dataDirectory;
+
+	/**
+	 * Incremented on every start/stop so a stale background load is discarded. Guarded by {@code this}.
+	 */
+	private int generation;
+
 	private ClanGuestsPanel panel;
 	private NavigationButton navButton;
 
@@ -86,11 +100,12 @@ public class ClanGuestsPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		int gen;
 		synchronized (this)
 		{
 			history.clear();
-			history.addAll(store.load());
-			trimHistory();
+			dataDirectory = null;
+			gen = ++generation;
 		}
 
 		panel = new ClanGuestsPanel(this);
@@ -105,6 +120,7 @@ public class ClanGuestsPlugin extends Plugin
 
 		refreshHistoryPanel();
 		clientThread.invokeLater(this::refreshOnline);
+		executor.execute(() -> loadHistory(gen));
 	}
 
 	@Override
@@ -116,7 +132,47 @@ public class ClanGuestsPlugin extends Plugin
 		synchronized (this)
 		{
 			history.clear();
+			dataDirectory = null;
+			generation++;
 		}
+	}
+
+	/**
+	 * Runs on the executor: resolves the plugin data directory and merges the saved history
+	 * behind any events recorded since startup.
+	 */
+	private void loadHistory(int gen)
+	{
+		Filepath directory;
+		try
+		{
+			directory = getPluginDirectory();
+		}
+		catch (IOException | IllegalArgumentException ex)
+		{
+			log.warn("Unable to open clan guest data directory", ex);
+			return;
+		}
+
+		List<GuestEvent> saved = store.load(directory);
+		boolean hasNewEvents;
+		synchronized (this)
+		{
+			if (gen != generation)
+			{
+				return;
+			}
+			hasNewEvents = !history.isEmpty();
+			history.addAll(saved);
+			trimHistory();
+			dataDirectory = directory;
+		}
+
+		if (hasNewEvents)
+		{
+			saveAsync();
+		}
+		refreshHistoryPanel();
 	}
 
 	@Subscribe
@@ -311,8 +367,19 @@ public class ClanGuestsPlugin extends Plugin
 
 	private void saveAsync()
 	{
-		List<GuestEvent> copy = snapshot();
-		executor.execute(() -> store.save(copy));
+		Filepath directory;
+		List<GuestEvent> copy;
+		synchronized (this)
+		{
+			if (dataDirectory == null)
+			{
+				// Not loaded yet; the load merges and saves these events
+				return;
+			}
+			directory = dataDirectory;
+			copy = new ArrayList<>(history);
+		}
+		executor.execute(() -> store.save(directory, copy));
 	}
 
 	private void refreshHistoryPanel()
