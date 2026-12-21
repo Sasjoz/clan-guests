@@ -200,6 +200,27 @@ class ClanGuestsPanel extends PluginPanel
 		// Sections
 		styleSectionTitle(onlineTitle);
 		styleSectionTitle(historyTitle);
+		onlineTitle.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		onlineTitle.setIconTextGap(5);
+		onlineTitle.addMouseListener(new MouseAdapter()
+		{
+			@Override
+			public void mousePressed(MouseEvent e)
+			{
+				if (SwingUtilities.isLeftMouseButton(e))
+				{
+					if (friendsChatButton.isSelected())
+					{
+						config.setFriendsChatOnlineHidden(!config.friendsChatOnlineHidden());
+					}
+					else
+					{
+						config.setClanOnlineHidden(!config.clanOnlineHidden());
+					}
+					rebuildOnline();
+				}
+			}
+		});
 		onlineList.setOpaque(false);
 		historyList.setOpaque(false);
 
@@ -235,9 +256,16 @@ class ClanGuestsPanel extends PluginPanel
 		boolean friendsChat = friendsChatButton.isSelected();
 		List<OnlineGuest> online = new ArrayList<>(this.online);
 		online.removeIf(guest -> guest.isFriendsChat() != friendsChat);
+		boolean hidden = friendsChat ? config.friendsChatOnlineHidden() : config.clanOnlineHidden();
 		onlineTitle.setText("Guests online now (" + online.size() + ")");
+		onlineTitle.setIcon(new ArrowIcon(!hidden));
+		onlineTitle.setToolTipText(hidden ? "Click to show the list" : "Click to hide the list");
 
-		if (online.isEmpty())
+		if (hidden)
+		{
+			// Only the title with the count is shown
+		}
+		else if (online.isEmpty())
 		{
 			onlineList.add(emptyLabel(friendsChat && !config.trackFriendsChat()
 				? "Friends chat tracking is off in settings"

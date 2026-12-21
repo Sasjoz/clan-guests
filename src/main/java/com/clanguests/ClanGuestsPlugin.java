@@ -380,13 +380,22 @@ public class ClanGuestsPlugin extends Plugin
 		saveAsync();
 		refreshHistoryPanel();
 
-		if (config.chatNotification())
+		boolean friendsChat = guestEvent.isFriendsChat();
+		if (friendsChat ? config.friendsChatMessage() : config.chatNotification())
 		{
 			sendChatMessage(guestEvent);
 		}
 
 		boolean joined = guestEvent.getType() == GuestEvent.Type.JOINED;
-		Notification notification = joined ? config.notifyOnJoin() : config.notifyOnLeave();
+		Notification notification;
+		if (friendsChat)
+		{
+			notification = joined ? config.friendsChatNotifyOnJoin() : config.friendsChatNotifyOnLeave();
+		}
+		else
+		{
+			notification = joined ? config.notifyOnJoin() : config.notifyOnLeave();
+		}
 		notifier.notify(notification, guestEvent.getName() + (joined ? " joined " : " left ") + channelLabel(guestEvent));
 	}
 

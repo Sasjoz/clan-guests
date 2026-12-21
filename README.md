@@ -9,7 +9,7 @@ Formerly named "Clan Guests". Settings and history carry over.
 - Logs every guest (players with the Guest rank) who joins or leaves your clan chat channel
 - Optional friends chat support, where guests are players the chat owner has not ranked; quick rejoins such as world hops are ignored, so leaves are reported about 30 seconds late
 - History grouped by day with time, world and chat name; green for joins, red for leaves
-- "Guests online now" list showing who is currently in chat as a guest
+- "Guests online now" list showing who is currently in chat as a guest; click the title to hide or show it
 - Separate Clan and Friends chat views, each with its own online list and history
 - Search by player name and filter by joins/leaves
 - Right-click an entry to copy the name, show that player's history, or remove the entry
@@ -21,14 +21,18 @@ Formerly named "Clan Guests". Settings and history carry over.
 
 | Setting | Default | Description |
 | --- | --- | --- |
+| **Clan chat** | | |
 | Track your clan chat | On | Record guests in your own clan's chat |
 | Track guest clan chat | Off | Also record the clan chat you are visiting as a guest |
-| Track friends chat | Off | Also record guests in the friends chat you are in |
+| Chat message | Off | Post a game message on each join/leave |
+| Notify on join / leave | Off | RuneLite notification, configurable via the cog |
+| **Friends chat** | | |
+| Track friends chat | Off | Record guests in the friends chat you are in |
+| Chat message | Off | Post a game message on each join/leave |
+| Notify on join / leave | Off | RuneLite notification, configurable via the cog |
+| **General** | | |
 | Guests only | On | Turn off to record every player joining or leaving |
-| Chat notification | Off | Post a game message on each join/leave |
-| Join / Leave message colour | Green / Red | Colours of the chat message |
-| Notify on join | Off | RuneLite notification (tray, sound, flash — configurable via the cog) when a guest joins |
-| Notify on leave | Off | Same, when a guest leaves |
+| Join / Leave message colour | Green / Red | Colours of the chat messages |
 | Max history entries | 1000 | Oldest entries are removed beyond this, counted separately for clan and friends chats |
 | Compact history | On | One line per player each day; turn off to list every entry separately |
 
