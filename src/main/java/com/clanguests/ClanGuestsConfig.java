@@ -127,7 +127,7 @@ public interface ClanGuestsConfig extends Config
 	@ConfigItem(
 		keyName = "compactHistory",
 		name = "Compact history",
-		description = "Show each history entry on one line. Hover an entry for the exact time and chat name",
+		description = "Show one line per player each day with their latest status. Click a player to see all their joins and leaves",
 		position = 11
 	)
 	default boolean compactHistory()

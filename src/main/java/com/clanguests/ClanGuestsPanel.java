@@ -2,18 +2,29 @@ package com.clanguests;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Graphics;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import javax.swing.BorderFactory;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -22,6 +33,7 @@ import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -82,6 +94,11 @@ class ClanGuestsPanel extends PluginPanel
 	private final JPanel onlineList = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
 	private final JLabel historyTitle = new JLabel();
 	private final JPanel historyList = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
+
+	/**
+	 * Compact history groups which have been clicked, by date and lowercase player name.
+	 */
+	private final Set<String> toggledGroups = new HashSet<>();
 
 	private List<GuestEvent> history = Collections.emptyList();
 	private List<OnlineGuest> online = Collections.emptyList();
@@ -227,6 +244,8 @@ class ClanGuestsPanel extends PluginPanel
 		int matches = 0;
 		LocalDate lastDate = null;
 		LocalDate today = LocalDate.now();
+		// Compact view: one group per player for the day being read, newest first
+		Map<String, List<GuestEvent>> groups = new LinkedHashMap<>();
 
 		for (GuestEvent event : history)
 		{
@@ -246,11 +265,21 @@ class ClanGuestsPanel extends PluginPanel
 			LocalDate date = time.toLocalDate();
 			if (!date.equals(lastDate))
 			{
+				addGroups(groups, lastDate, query);
 				historyList.add(dayHeader(date, today));
 				lastDate = date;
 			}
-			historyList.add(compact ? compactRow(event, time) : historyRow(event, time));
+
+			if (compact)
+			{
+				groups.computeIfAbsent(event.getName().toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(event);
+			}
+			else
+			{
+				historyList.add(historyRow(event, time));
+			}
 		}
+		addGroups(groups, lastDate, query);
 
 		historyTitle.setText("History (" + matches + ")");
 
@@ -269,35 +298,148 @@ class ClanGuestsPanel extends PluginPanel
 		historyList.repaint();
 	}
 
-	private JPanel compactRow(GuestEvent event, ZonedDateTime time)
+	/**
+	 * Adds the compact rows for one day and empties the groups for the next.
+	 */
+	private void addGroups(Map<String, List<GuestEvent>> groups, LocalDate date, String query)
 	{
-		boolean joined = event.getType() == GuestEvent.Type.JOINED;
-		Color color = joined ? JOIN_COLOR : LEAVE_COLOR;
+		groups.forEach((name, events) ->
+		{
+			GuestEvent latest = events.get(0);
+			if (events.size() == 1)
+			{
+				historyList.add(compactRow(latest, latest.getName(), null));
+				return;
+			}
 
-		JLabel sign = new JLabel(joined ? "+" : "-");
-		sign.setFont(FontManager.getRunescapeSmallFont());
-		sign.setForeground(color);
-		sign.setPreferredSize(new Dimension(8, sign.getPreferredSize().height));
+			// Groups start closed, except when searching for exactly this player
+			String key = date + " " + name;
+			boolean open = name.equals(query) != toggledGroups.contains(key);
 
-		JLabel name = new JLabel(event.getName());
+			JPanel header = compactRow(latest, latest.getName() + " (" + events.size() + ")", new ArrowIcon(open));
+			header.setToolTipText(latest.getName() + ": " + events.size() + " entries. Click to " + (open ? "close" : "open"));
+			header.setComponentPopupMenu(namePopup(latest.getName()));
+			header.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			header.addMouseListener(new MouseAdapter()
+			{
+				@Override
+				public void mousePressed(MouseEvent e)
+				{
+					if (SwingUtilities.isLeftMouseButton(e))
+					{
+						if (!toggledGroups.remove(key))
+						{
+							toggledGroups.add(key);
+						}
+						rebuildHistory();
+					}
+				}
+			});
+			historyList.add(header);
+
+			if (open)
+			{
+				for (GuestEvent event : events)
+				{
+					historyList.add(groupEntryRow(event));
+				}
+			}
+		});
+		groups.clear();
+	}
+
+	private JPanel compactRow(GuestEvent event, String title, Icon icon)
+	{
+		JLabel name = new JLabel(title);
+		name.setIcon(icon);
+		name.setIconTextGap(4);
 		name.setFont(FontManager.getRunescapeSmallFont());
 		name.setForeground(Color.WHITE);
 
-		JLabel info = new JLabel((event.getWorld() > 0 ? "W" + event.getWorld() + "  " : "")
-			+ SHORT_TIME_FORMAT.format(time));
-		info.setFont(FontManager.getRunescapeSmallFont());
-		info.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		return singleLineRow(event, name, SHORT_TIME_FORMAT, 0);
+	}
 
-		JPanel row = new JPanel(new BorderLayout(2, 0));
-		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		row.setBorder(BorderFactory.createCompoundBorder(
+	private JPanel groupEntryRow(GuestEvent event)
+	{
+		return singleLineRow(event, new JLabel(), TIME_FORMAT, 12);
+	}
+
+	private JPanel singleLineRow(GuestEvent event, JLabel left, DateTimeFormatter format, int indent)
+	{
+		boolean joined = event.getType() == GuestEvent.Type.JOINED;
+		Color color = joined ? JOIN_COLOR : LEAVE_COLOR;
+		ZonedDateTime time = Instant.ofEpochMilli(event.getTimestamp()).atZone(ZoneId.systemDefault());
+
+		JLabel status = new JLabel((joined ? "Joined" : "Left")
+			+ (event.getWorld() > 0 ? " W" + event.getWorld() : ""));
+		status.setFont(FontManager.getRunescapeSmallFont());
+		status.setForeground(color);
+
+		JLabel clock = new JLabel(format.format(time));
+		clock.setFont(FontManager.getRunescapeSmallFont());
+		clock.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+
+		JPanel right = new JPanel(new BorderLayout(6, 0));
+		right.setOpaque(false);
+		right.add(status, BorderLayout.CENTER);
+		right.add(clock, BorderLayout.EAST);
+
+		JPanel content = new JPanel(new BorderLayout(4, 0));
+		content.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		content.setBorder(BorderFactory.createCompoundBorder(
 			BorderFactory.createMatteBorder(0, 3, 0, 0, color),
-			new EmptyBorder(1, 5, 1, 5)));
-		row.add(sign, BorderLayout.WEST);
-		row.add(name, BorderLayout.CENTER);
-		row.add(info, BorderLayout.EAST);
-		finishHistoryRow(row, event, time);
-		return row;
+			new EmptyBorder(2, 5, 2, 5)));
+		content.add(left, BorderLayout.CENTER);
+		content.add(right, BorderLayout.EAST);
+		if (indent > 0)
+		{
+			content.setBorder(BorderFactory.createCompoundBorder(
+				BorderFactory.createMatteBorder(0, indent, 0, 0, ColorScheme.DARK_GRAY_COLOR), content.getBorder()));
+		}
+		finishHistoryRow(content, event, time);
+		return content;
+	}
+
+	/**
+	 * Small open/closed arrow. Painted because the RuneScape font has no arrow characters.
+	 */
+	private static class ArrowIcon implements Icon
+	{
+		private final boolean open;
+
+		ArrowIcon(boolean open)
+		{
+			this.open = open;
+		}
+
+		@Override
+		public void paintIcon(Component c, Graphics g, int x, int y)
+		{
+			g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
+			for (int i = 0; i < 4; i++)
+			{
+				if (open)
+				{
+					g.drawLine(x + i, y + 2 + i, x + 6 - i, y + 2 + i);
+				}
+				else
+				{
+					g.drawLine(x + 2 + i, y + i, x + 2 + i, y + 6 - i);
+				}
+			}
+		}
+
+		@Override
+		public int getIconWidth()
+		{
+			return 7;
+		}
+
+		@Override
+		public int getIconHeight()
+		{
+			return 7;
+		}
 	}
 
 	private void finishHistoryRow(JPanel row, GuestEvent event, ZonedDateTime time)
@@ -406,7 +548,7 @@ class ClanGuestsPanel extends PluginPanel
 	private static void attachPopup(JComponent root, JPopupMenu menu)
 	{
 		root.setComponentPopupMenu(menu);
-		for (java.awt.Component child : root.getComponents())
+		for (Component child : root.getComponents())
 		{
 			if (child instanceof JComponent)
 			{

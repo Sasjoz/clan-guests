@@ -9,13 +9,16 @@ import java.util.Map;
 import lombok.Value;
 
 /**
- * Holds friends chat leaves back for a few ticks. A world hop looks like a leave followed by
+ * Holds friends chat leaves back for a while. A world hop looks like a leave followed by
  * a join, so a leave only counts once the player has not come back in time.
  * Only used on the client thread.
  */
 class PendingLeaves
 {
-	static final int DELAY_TICKS = 10;
+	/**
+	 * About 30 seconds. Hops commonly take 10 to 15 seconds.
+	 */
+	static final int DELAY_TICKS = 50;
 
 	@Value
 	private static class Entry

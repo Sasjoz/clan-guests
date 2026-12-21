@@ -7,12 +7,12 @@ Formerly named "Clan Guests". Settings and history carry over.
 ## Features
 
 - Logs every guest (players with the Guest rank) who joins or leaves your clan chat channel
-- Optional friends chat support, where guests are players the chat owner has not ranked; world hops are ignored
+- Optional friends chat support, where guests are players the chat owner has not ranked; quick rejoins such as world hops are ignored, so leaves are reported about 30 seconds late
 - History grouped by day with time, world and chat name; green for joins, red for leaves
 - "Guests online now" list showing who is currently in chat as a guest
 - Search by player name and filter by joins/leaves
 - Right-click an entry to copy the name, show that player's history, or remove the entry
-- Compact one-line history rows; hover for the exact time and chat name
+- Compact history: one line per player each day with their latest status; click to see all their joins and leaves
 - History is saved between sessions in the plugin data folder (`.runelite/plugin-data/clan-guests/history.json`)
 - Optional: track the clan chat you are visiting as a guest, record all members (not just guests), and post a chat message on each join/leave
 
@@ -29,7 +29,7 @@ Formerly named "Clan Guests". Settings and history carry over.
 | Notify on join | Off | RuneLite notification (tray, sound, flash — configurable via the cog) when a guest joins |
 | Notify on leave | Off | Same, when a guest leaves |
 | Max history entries | 1000 | Oldest entries are removed beyond this |
-| Compact history | On | One line per entry; turn off for the two-line view |
+| Compact history | On | One line per player each day; turn off to list every entry separately |
 
 ## Development
 
