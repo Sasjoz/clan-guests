@@ -3,7 +3,7 @@ package com.clanguests;
 import lombok.Value;
 
 /**
- * A guest currently present in a tracked clan chat channel.
+ * A guest currently present in a tracked clan or friends chat channel.
  */
 @Value
 class OnlineGuest
@@ -11,4 +11,5 @@ class OnlineGuest
 	String name;
 	int world;
 	String clanName;
+	boolean friendsChat;
 }

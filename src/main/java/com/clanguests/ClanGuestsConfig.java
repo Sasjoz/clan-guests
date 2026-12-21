@@ -38,7 +38,7 @@ public interface ClanGuestsConfig extends Config
 	@ConfigItem(
 		keyName = "trackFriendsChat",
 		name = "Track friends chat",
-		description = "Also record guests (unranked players) in the friends chat you are in. Large public chats can fill the history quickly",
+		description = "Also record guests (unranked players) in the friends chat you are in.",
 		position = 3
 	)
 	default boolean trackFriendsChat()
@@ -116,7 +116,7 @@ public interface ClanGuestsConfig extends Config
 	@ConfigItem(
 		keyName = "maxEntries",
 		name = "Max history entries",
-		description = "How many join/leave entries to keep. Oldest entries are removed first",
+		description = "How many join/leave entries to keep for clan chats, and separately for friends chats. Oldest entries are removed first",
 		position = 10
 	)
 	default int maxEntries()

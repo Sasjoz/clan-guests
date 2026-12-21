@@ -6,6 +6,7 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics;
+import java.awt.GridLayout;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
@@ -24,6 +25,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import javax.swing.BorderFactory;
+import javax.swing.ButtonGroup;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -33,6 +35,7 @@ import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
@@ -88,6 +91,8 @@ class ClanGuestsPanel extends PluginPanel
 
 	private final ClanGuestsPlugin plugin;
 	private final ClanGuestsConfig config;
+	private final JToggleButton clanButton = new JToggleButton("Clan", true);
+	private final JToggleButton friendsChatButton = new JToggleButton("Friends chat");
 	private final IconTextField searchBar = new IconTextField();
 	private final JComboBox<Filter> filterBox = new JComboBox<>(Filter.values());
 	private final JLabel onlineTitle = new JLabel();
@@ -96,7 +101,7 @@ class ClanGuestsPanel extends PluginPanel
 	private final JPanel historyList = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
 
 	/**
-	 * Compact history groups which have been clicked, by date and lowercase player name.
+	 * Compact history groups which have been clicked, by chat type, date and lowercase player name.
 	 */
 	private final Set<String> toggledGroups = new HashSet<>();
 
@@ -118,16 +123,17 @@ class ClanGuestsPanel extends PluginPanel
 		title.setForeground(Color.WHITE);
 
 		JButton clearButton = new JButton("Clear");
-		clearButton.setToolTipText("Delete the whole join/leave history");
+		clearButton.setToolTipText("Delete the join/leave history of the selected chat type");
 		clearButton.setFocusable(false);
 		clearButton.addActionListener(e ->
 		{
+			boolean friendsChat = friendsChatButton.isSelected();
 			int result = JOptionPane.showConfirmDialog(this,
-				"Delete the entire guest history?", "Guest Tracker",
+				"Delete the entire " + (friendsChat ? "friends chat" : "clan") + " guest history?", "Guest Tracker",
 				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
 			if (result == JOptionPane.YES_OPTION)
 			{
-				plugin.clearHistory();
+				plugin.clearHistory(friendsChat);
 			}
 		});
 
@@ -135,6 +141,24 @@ class ClanGuestsPanel extends PluginPanel
 		header.setOpaque(false);
 		header.add(title, BorderLayout.WEST);
 		header.add(clearButton, BorderLayout.EAST);
+
+		// Chat type buttons
+		ButtonGroup chatTypes = new ButtonGroup();
+		JPanel chatTypeButtons = new JPanel(new GridLayout(1, 2, 5, 0));
+		chatTypeButtons.setOpaque(false);
+		for (JToggleButton button : new JToggleButton[]{clanButton, friendsChatButton})
+		{
+			button.setFocusable(false);
+			button.addActionListener(e ->
+			{
+				rebuildOnline();
+				rebuildHistory();
+			});
+			chatTypes.add(button);
+			chatTypeButtons.add(button);
+		}
+		clanButton.setToolTipText("Show clan chat guests");
+		friendsChatButton.setToolTipText("Show friends chat guests");
 
 		// Search + filter
 		searchBar.setIcon(IconTextField.Icon.SEARCH);
@@ -169,6 +193,7 @@ class ClanGuestsPanel extends PluginPanel
 		JPanel controls = new JPanel(new DynamicGridLayout(0, 1, 0, 5));
 		controls.setOpaque(false);
 		controls.add(header);
+		controls.add(chatTypeButtons);
 		controls.add(searchBar);
 		controls.add(filterBox);
 
@@ -207,11 +232,16 @@ class ClanGuestsPanel extends PluginPanel
 	private void rebuildOnline()
 	{
 		onlineList.removeAll();
+		boolean friendsChat = friendsChatButton.isSelected();
+		List<OnlineGuest> online = new ArrayList<>(this.online);
+		online.removeIf(guest -> guest.isFriendsChat() != friendsChat);
 		onlineTitle.setText("Guests online now (" + online.size() + ")");
 
 		if (online.isEmpty())
 		{
-			onlineList.add(emptyLabel("No guests in chat"));
+			onlineList.add(emptyLabel(friendsChat && !config.trackFriendsChat()
+				? "Friends chat tracking is off in settings"
+				: "No guests in chat"));
 		}
 		else
 		{
@@ -232,6 +262,9 @@ class ClanGuestsPanel extends PluginPanel
 	private void rebuildHistory()
 	{
 		historyList.removeAll();
+		boolean friendsChat = friendsChatButton.isSelected();
+		List<GuestEvent> history = new ArrayList<>(this.history);
+		history.removeIf(event -> event.isFriendsChat() != friendsChat);
 
 		String query = searchBar.getText() == null ? "" : searchBar.getText().trim().toLowerCase(Locale.ROOT);
 		Filter filter = (Filter) filterBox.getSelectedItem();
@@ -313,7 +346,7 @@ class ClanGuestsPanel extends PluginPanel
 			}
 
 			// Groups start closed, except when searching for exactly this player
-			String key = date + " " + name;
+			String key = friendsChatButton.isSelected() + " " + date + " " + name;
 			boolean open = name.equals(query) != toggledGroups.contains(key);
 
 			JPanel header = compactRow(latest, latest.getName() + " (" + events.size() + ")", new ArrowIcon(open));

@@ -477,7 +477,7 @@ public class ClanGuestsPlugin extends Plugin
 				String name = Text.toJagexName(member.getName());
 				if (!isLocalPlayer(name))
 				{
-					out.add(new OnlineGuest(name, member.getWorld(), clanName));
+					out.add(new OnlineGuest(name, member.getWorld(), clanName, false));
 				}
 			}
 		}
@@ -498,7 +498,7 @@ public class ClanGuestsPlugin extends Plugin
 				String name = Text.toJagexName(member.getName());
 				if (!isLocalPlayer(name))
 				{
-					out.add(new OnlineGuest(name, member.getWorld(), chatName));
+					out.add(new OnlineGuest(name, member.getWorld(), chatName, true));
 				}
 			}
 		}
@@ -507,11 +507,10 @@ public class ClanGuestsPlugin extends Plugin
 	// Guarded by this
 	private void trimHistory()
 	{
+		// Limited per chat type, so a busy friends chat cannot push out the clan history
 		int max = config.maxEntries();
-		while (history.size() > max)
-		{
-			history.remove(history.size() - 1);
-		}
+		int[] kept = new int[2];
+		history.removeIf(event -> ++kept[event.isFriendsChat() ? 1 : 0] > max);
 	}
 
 	private synchronized List<GuestEvent> snapshot()
@@ -556,11 +555,11 @@ public class ClanGuestsPlugin extends Plugin
 		refreshHistoryPanel();
 	}
 
-	void clearHistory()
+	void clearHistory(boolean friendsChat)
 	{
 		synchronized (this)
 		{
-			history.clear();
+			history.removeIf(event -> event.isFriendsChat() == friendsChat);
 		}
 		saveAsync();
 		refreshHistoryPanel();
