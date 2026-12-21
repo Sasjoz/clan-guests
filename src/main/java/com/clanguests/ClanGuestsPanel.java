@@ -34,7 +34,9 @@ import net.runelite.client.ui.components.IconTextField;
 class ClanGuestsPanel extends PluginPanel
 {
 	private static final int MAX_ROWS = 500;
+	private static final int MAX_ONLINE_ROWS = 100;
 	private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
+	private static final DateTimeFormatter SHORT_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 	private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH);
 	private static final Color JOIN_COLOR = ColorScheme.PROGRESS_COMPLETE_COLOR;
 	private static final Color LEAVE_COLOR = ColorScheme.PROGRESS_ERROR_COLOR;
@@ -73,6 +75,7 @@ class ClanGuestsPanel extends PluginPanel
 	}
 
 	private final ClanGuestsPlugin plugin;
+	private final ClanGuestsConfig config;
 	private final IconTextField searchBar = new IconTextField();
 	private final JComboBox<Filter> filterBox = new JComboBox<>(Filter.values());
 	private final JLabel onlineTitle = new JLabel();
@@ -83,16 +86,17 @@ class ClanGuestsPanel extends PluginPanel
 	private List<GuestEvent> history = Collections.emptyList();
 	private List<OnlineGuest> online = Collections.emptyList();
 
-	ClanGuestsPanel(ClanGuestsPlugin plugin)
+	ClanGuestsPanel(ClanGuestsPlugin plugin, ClanGuestsConfig config)
 	{
 		this.plugin = plugin;
+		this.config = config;
 
 		setLayout(new BorderLayout(0, 8));
 		setBorder(new EmptyBorder(10, 10, 10, 10));
 		setBackground(ColorScheme.DARK_GRAY_COLOR);
 
 		// Header
-		JLabel title = new JLabel("Clan Guests");
+		JLabel title = new JLabel("Guest Tracker");
 		title.setFont(FontManager.getRunescapeBoldFont());
 		title.setForeground(Color.WHITE);
 
@@ -102,7 +106,7 @@ class ClanGuestsPanel extends PluginPanel
 		clearButton.addActionListener(e ->
 		{
 			int result = JOptionPane.showConfirmDialog(this,
-				"Delete the entire clan guest history?", "Clan Guests",
+				"Delete the entire guest history?", "Guest Tracker",
 				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
 			if (result == JOptionPane.YES_OPTION)
 			{
@@ -194,9 +198,13 @@ class ClanGuestsPanel extends PluginPanel
 		}
 		else
 		{
-			for (OnlineGuest guest : online)
+			for (OnlineGuest guest : online.subList(0, Math.min(online.size(), MAX_ONLINE_ROWS)))
 			{
 				onlineList.add(onlineRow(guest));
+			}
+			if (online.size() > MAX_ONLINE_ROWS)
+			{
+				onlineList.add(emptyLabel("and " + (online.size() - MAX_ONLINE_ROWS) + " more"));
 			}
 		}
 
@@ -215,6 +223,7 @@ class ClanGuestsPanel extends PluginPanel
 			filter = Filter.ALL;
 		}
 
+		boolean compact = config.compactHistory();
 		int matches = 0;
 		LocalDate lastDate = null;
 		LocalDate today = LocalDate.now();
@@ -240,7 +249,7 @@ class ClanGuestsPanel extends PluginPanel
 				historyList.add(dayHeader(date, today));
 				lastDate = date;
 			}
-			historyList.add(historyRow(event, time));
+			historyList.add(compact ? compactRow(event, time) : historyRow(event, time));
 		}
 
 		historyTitle.setText("History (" + matches + ")");
@@ -258,6 +267,52 @@ class ClanGuestsPanel extends PluginPanel
 
 		historyList.revalidate();
 		historyList.repaint();
+	}
+
+	private JPanel compactRow(GuestEvent event, ZonedDateTime time)
+	{
+		boolean joined = event.getType() == GuestEvent.Type.JOINED;
+		Color color = joined ? JOIN_COLOR : LEAVE_COLOR;
+
+		JLabel sign = new JLabel(joined ? "+" : "-");
+		sign.setFont(FontManager.getRunescapeSmallFont());
+		sign.setForeground(color);
+		sign.setPreferredSize(new Dimension(8, sign.getPreferredSize().height));
+
+		JLabel name = new JLabel(event.getName());
+		name.setFont(FontManager.getRunescapeSmallFont());
+		name.setForeground(Color.WHITE);
+
+		JLabel info = new JLabel((event.getWorld() > 0 ? "W" + event.getWorld() + "  " : "")
+			+ SHORT_TIME_FORMAT.format(time));
+		info.setFont(FontManager.getRunescapeSmallFont());
+		info.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+
+		JPanel row = new JPanel(new BorderLayout(2, 0));
+		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		row.setBorder(BorderFactory.createCompoundBorder(
+			BorderFactory.createMatteBorder(0, 3, 0, 0, color),
+			new EmptyBorder(1, 5, 1, 5)));
+		row.add(sign, BorderLayout.WEST);
+		row.add(name, BorderLayout.CENTER);
+		row.add(info, BorderLayout.EAST);
+		finishHistoryRow(row, event, time);
+		return row;
+	}
+
+	private void finishHistoryRow(JPanel row, GuestEvent event, ZonedDateTime time)
+	{
+		String channel = event.getClanName() == null || event.getClanName().isEmpty()
+			? "" : " " + event.getClanName() + (event.isFriendsChat() ? " (FC)" : "");
+		row.setToolTipText(event.getName()
+			+ (event.getType() == GuestEvent.Type.JOINED ? " joined" : " left") + channel + " at "
+			+ DATE_FORMAT.format(time) + " " + TIME_FORMAT.format(time));
+
+		JPopupMenu menu = namePopup(event.getName());
+		JMenuItem remove = new JMenuItem("Remove entry");
+		remove.addActionListener(e -> plugin.removeEvent(event));
+		menu.add(remove);
+		attachPopup(row, menu);
 	}
 
 	private JPanel historyRow(GuestEvent event, ZonedDateTime time)
@@ -282,6 +337,10 @@ class ClanGuestsPanel extends PluginPanel
 		{
 			detail.append(" · ").append(event.getClanName());
 		}
+		if (event.isFriendsChat())
+		{
+			detail.append(" (FC)");
+		}
 
 		JLabel status = new JLabel(detail.toString());
 		status.setFont(FontManager.getRunescapeSmallFont());
@@ -297,17 +356,9 @@ class ClanGuestsPanel extends PluginPanel
 		row.setBorder(BorderFactory.createCompoundBorder(
 			BorderFactory.createMatteBorder(0, 3, 0, 0, color),
 			new EmptyBorder(4, 6, 4, 6)));
-		row.setToolTipText(event.getName() + " " + (joined ? "joined" : "left") + " at "
-			+ DATE_FORMAT.format(time) + " " + TIME_FORMAT.format(time));
 		row.add(top, BorderLayout.NORTH);
 		row.add(status, BorderLayout.SOUTH);
-
-		JPopupMenu menu = namePopup(event.getName());
-		JMenuItem remove = new JMenuItem("Remove entry");
-		remove.addActionListener(e -> plugin.removeEvent(event));
-		menu.add(remove);
-		attachPopup(row, menu);
-
+		finishHistoryRow(row, event, time);
 		return row;
 	}
 

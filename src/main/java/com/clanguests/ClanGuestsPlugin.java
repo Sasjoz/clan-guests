@@ -12,6 +12,9 @@ import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.FriendsChatManager;
+import net.runelite.api.FriendsChatMember;
+import net.runelite.api.FriendsChatRank;
 import net.runelite.api.Player;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
@@ -19,7 +22,11 @@ import net.runelite.api.clan.ClanRank;
 import net.runelite.api.events.ClanChannelChanged;
 import net.runelite.api.events.ClanMemberJoined;
 import net.runelite.api.events.ClanMemberLeft;
+import net.runelite.api.events.FriendsChatMemberJoined;
+import net.runelite.api.events.FriendsChatMemberLeft;
+import net.runelite.api.events.FriendsChatSync;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
 import net.runelite.client.Notifier;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageBuilder;
@@ -37,11 +44,15 @@ import net.runelite.client.util.Filepath;
 import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.Text;
 
+/**
+ * Guest Tracker, formerly "Clan Guests". The class name, internalName and config group keep the
+ * old name because users' enabled state, history and settings are stored under them.
+ */
 @Slf4j
 @PluginDescriptor(
-	name = "Clan Guests",
-	description = "Logs guests joining and leaving your clan chat and shows a timestamped history",
-	tags = {"clan", "guest", "chat", "cc", "history", "log", "join", "leave"},
+	name = "Guest Tracker",
+	description = "Logs guests joining and leaving your clan chat or friends chat and shows a timestamped history",
+	tags = {"clan", "guests", "guest", "friends", "chat", "cc", "fc", "history", "log", "join", "leave"},
 	internalName = "clan-guests",
 	legacyDataDirectory = "clan-guests"
 )
@@ -88,6 +99,18 @@ public class ClanGuestsPlugin extends Plugin
 	 */
 	private int generation;
 
+	private final PendingLeaves pendingLeaves = new PendingLeaves();
+
+	/**
+	 * Tick of the last full friends chat sync. Joins on that tick are the existing members loading.
+	 */
+	private int friendsChatSyncTick = -1;
+
+	/**
+	 * Set when the friends chat changed, so the online list is rebuilt at most once per tick.
+	 */
+	private boolean onlineDirty;
+
 	private ClanGuestsPanel panel;
 	private NavigationButton navButton;
 
@@ -108,10 +131,10 @@ public class ClanGuestsPlugin extends Plugin
 			gen = ++generation;
 		}
 
-		panel = new ClanGuestsPanel(this);
+		panel = new ClanGuestsPanel(this, config);
 		BufferedImage icon = ImageUtil.loadImageResource(ClanGuestsPlugin.class, "icon.png");
 		navButton = NavigationButton.builder()
-			.tooltip("Clan Guests")
+			.tooltip("Guest Tracker")
 			.icon(icon)
 			.priority(7)
 			.panel(panel)
@@ -119,7 +142,11 @@ public class ClanGuestsPlugin extends Plugin
 		clientToolbar.addNavigation(navButton);
 
 		refreshHistoryPanel();
-		clientThread.invokeLater(this::refreshOnline);
+		clientThread.invokeLater(() ->
+		{
+			pendingLeaves.clear();
+			refreshOnline();
+		});
 		executor.execute(() -> loadHistory(gen));
 	}
 
@@ -150,7 +177,7 @@ public class ClanGuestsPlugin extends Plugin
 		}
 		catch (IOException | IllegalArgumentException ex)
 		{
-			log.warn("Unable to open clan guest data directory", ex);
+			log.warn("Unable to open guest data directory", ex);
 			return;
 		}
 
@@ -194,6 +221,54 @@ public class ClanGuestsPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onFriendsChatSync(FriendsChatSync event)
+	{
+		// All previous state is invalid; joins for the current members follow on this tick
+		friendsChatSyncTick = client.getTickCount();
+		pendingLeaves.clear();
+		onlineDirty = true;
+	}
+
+	@Subscribe
+	public void onFriendsChatMemberJoined(FriendsChatMemberJoined event)
+	{
+		onlineDirty = true;
+		if (friendsChatSyncTick == client.getTickCount())
+		{
+			return;
+		}
+
+		GuestEvent guestEvent = friendsChatEvent(event.getMember(), GuestEvent.Type.JOINED);
+		if (guestEvent != null && !pendingLeaves.cancel(guestEvent.getName()))
+		{
+			recordEvent(guestEvent);
+		}
+	}
+
+	@Subscribe
+	public void onFriendsChatMemberLeft(FriendsChatMemberLeft event)
+	{
+		onlineDirty = true;
+		GuestEvent guestEvent = friendsChatEvent(event.getMember(), GuestEvent.Type.LEFT);
+		if (guestEvent != null)
+		{
+			pendingLeaves.add(guestEvent, client.getTickCount());
+		}
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		pendingLeaves.takeExpired(client.getTickCount()).forEach(this::recordEvent);
+
+		if (onlineDirty)
+		{
+			onlineDirty = false;
+			refreshOnline();
+		}
+	}
+
+	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
 		refreshOnline();
@@ -207,7 +282,11 @@ public class ClanGuestsPlugin extends Plugin
 			return;
 		}
 
-		if ("maxEntries".equals(event.getKey()))
+		if ("compactHistory".equals(event.getKey()))
+		{
+			refreshHistoryPanel();
+		}
+		else if ("maxEntries".equals(event.getKey()))
 		{
 			synchronized (this)
 			{
@@ -247,32 +326,83 @@ public class ClanGuestsPlugin extends Plugin
 			return;
 		}
 
-		GuestEvent guestEvent = new GuestEvent(
+		recordEvent(new GuestEvent(
 			name,
 			type,
 			System.currentTimeMillis(),
 			member.getWorld(),
 			channel.getName() == null ? "" : Text.toJagexName(channel.getName()),
-			guestChannel);
+			guestChannel,
+			false));
+		refreshOnline();
+	}
 
+	/**
+	 * @return the event to record, or null if this member should not be recorded
+	 */
+	private GuestEvent friendsChatEvent(FriendsChatMember member, GuestEvent.Type type)
+	{
+		FriendsChatManager manager = client.getFriendsChatManager();
+		if (!config.trackFriendsChat() || manager == null || member.getName() == null
+			|| (config.guestsOnly() && !isGuest(member)))
+		{
+			return null;
+		}
+
+		String name = Text.toJagexName(member.getName());
+		if (isLocalPlayer(name))
+		{
+			return null;
+		}
+
+		return new GuestEvent(name, type, System.currentTimeMillis(), member.getWorld(),
+			friendsChatName(manager), false, true);
+	}
+
+	private static String friendsChatName(FriendsChatManager manager)
+	{
+		return manager.getName() == null ? "" : Text.toJagexName(Text.removeTags(manager.getName()));
+	}
+
+	private void recordEvent(GuestEvent guestEvent)
+	{
 		synchronized (this)
 		{
-			history.add(0, guestEvent);
+			// Friends chat leaves are recorded with a delay, so newer events may already be present
+			int index = 0;
+			while (index < history.size() && history.get(index).getTimestamp() > guestEvent.getTimestamp())
+			{
+				index++;
+			}
+			history.add(index, guestEvent);
 			trimHistory();
 		}
 		saveAsync();
 		refreshHistoryPanel();
-		refreshOnline();
 
 		if (config.chatNotification())
 		{
 			sendChatMessage(guestEvent);
 		}
 
-		boolean joined = type == GuestEvent.Type.JOINED;
+		boolean joined = guestEvent.getType() == GuestEvent.Type.JOINED;
 		Notification notification = joined ? config.notifyOnJoin() : config.notifyOnLeave();
-		String where = guestEvent.getClanName().isEmpty() ? "clan chat" : guestEvent.getClanName();
-		notifier.notify(notification, name + (joined ? " joined " : " left ") + where);
+		notifier.notify(notification, guestEvent.getName() + (joined ? " joined " : " left ") + channelLabel(guestEvent));
+	}
+
+	private static String channelLabel(GuestEvent event)
+	{
+		if (!event.getClanName().isEmpty())
+		{
+			return event.getClanName();
+		}
+		return event.isFriendsChat() ? "friends chat" : "clan chat";
+	}
+
+	// Friends chats have no guest rank; players the owner has not ranked are the equivalent
+	private static boolean isGuest(FriendsChatMember member)
+	{
+		return member.getRank() == FriendsChatRank.UNRANKED;
 	}
 
 	// ClanRank is a class (not an enum) and the client creates new instances, so compare by value
@@ -292,11 +422,10 @@ public class ClanGuestsPlugin extends Plugin
 	{
 		boolean joined = event.getType() == GuestEvent.Type.JOINED;
 		Color color = joined ? config.joinColor() : config.leaveColor();
-		String where = event.getClanName().isEmpty() ? "clan chat" : event.getClanName();
 
 		String message = new ChatMessageBuilder()
-			.append(TAG_COLOR, "[Clan Guests] ")
-			.append(color, event.getName() + (joined ? " has JOINED " : " has LEFT ") + where)
+			.append(TAG_COLOR, "[Guest Tracker] ")
+			.append(color, event.getName() + (joined ? " has JOINED " : " has LEFT ") + channelLabel(event))
 			.append(color, event.getWorld() > 0 ? " (W" + event.getWorld() + ")" : "")
 			.build();
 
@@ -319,6 +448,10 @@ public class ClanGuestsPlugin extends Plugin
 		if (config.trackGuestClanChat())
 		{
 			collectGuests(client.getGuestClanChannel(), online);
+		}
+		if (config.trackFriendsChat())
+		{
+			collectGuests(client.getFriendsChatManager(), online);
 		}
 		online.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
 
@@ -345,6 +478,27 @@ public class ClanGuestsPlugin extends Plugin
 				if (!isLocalPlayer(name))
 				{
 					out.add(new OnlineGuest(name, member.getWorld(), clanName));
+				}
+			}
+		}
+	}
+
+	private void collectGuests(FriendsChatManager manager, List<OnlineGuest> out)
+	{
+		if (manager == null)
+		{
+			return;
+		}
+
+		String chatName = friendsChatName(manager);
+		for (FriendsChatMember member : manager.getMembers())
+		{
+			if (isGuest(member) && member.getName() != null)
+			{
+				String name = Text.toJagexName(member.getName());
+				if (!isLocalPlayer(name))
+				{
+					out.add(new OnlineGuest(name, member.getWorld(), chatName));
 				}
 			}
 		}

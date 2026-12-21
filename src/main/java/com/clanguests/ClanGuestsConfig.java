@@ -10,6 +10,7 @@ import net.runelite.client.config.Range;
 @ConfigGroup(ClanGuestsConfig.GROUP)
 public interface ClanGuestsConfig extends Config
 {
+	// Kept from when the plugin was named "Clan Guests"; renaming it would reset saved settings
 	String GROUP = "clanguests";
 
 	@ConfigItem(
@@ -35,10 +36,21 @@ public interface ClanGuestsConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "trackFriendsChat",
+		name = "Track friends chat",
+		description = "Also record guests (unranked players) in the friends chat you are in. Large public chats can fill the history quickly",
+		position = 3
+	)
+	default boolean trackFriendsChat()
+	{
+		return false;
+	}
+
+	@ConfigItem(
 		keyName = "guestsOnly",
 		name = "Guests only",
-		description = "Only record players with the Guest rank. Turn off to record every player joining or leaving",
-		position = 3
+		description = "Only record clan guests and unranked friends chat players. Turn off to record every player joining or leaving",
+		position = 4
 	)
 	default boolean guestsOnly()
 	{
@@ -49,7 +61,7 @@ public interface ClanGuestsConfig extends Config
 		keyName = "chatNotification",
 		name = "Chat notification",
 		description = "Post a game message when a guest joins or leaves",
-		position = 4
+		position = 5
 	)
 	default boolean chatNotification()
 	{
@@ -60,7 +72,7 @@ public interface ClanGuestsConfig extends Config
 		keyName = "joinColor",
 		name = "Join message colour",
 		description = "Colour of the chat message when a guest joins",
-		position = 5
+		position = 6
 	)
 	default Color joinColor()
 	{
@@ -71,7 +83,7 @@ public interface ClanGuestsConfig extends Config
 		keyName = "leaveColor",
 		name = "Leave message colour",
 		description = "Colour of the chat message when a guest leaves",
-		position = 6
+		position = 7
 	)
 	default Color leaveColor()
 	{
@@ -82,7 +94,7 @@ public interface ClanGuestsConfig extends Config
 		keyName = "notifyOnJoin",
 		name = "Notify on join",
 		description = "Send a RuneLite notification when a guest joins",
-		position = 7
+		position = 8
 	)
 	default Notification notifyOnJoin()
 	{
@@ -93,7 +105,7 @@ public interface ClanGuestsConfig extends Config
 		keyName = "notifyOnLeave",
 		name = "Notify on leave",
 		description = "Send a RuneLite notification when a guest leaves",
-		position = 8
+		position = 9
 	)
 	default Notification notifyOnLeave()
 	{
@@ -105,10 +117,21 @@ public interface ClanGuestsConfig extends Config
 		keyName = "maxEntries",
 		name = "Max history entries",
 		description = "How many join/leave entries to keep. Oldest entries are removed first",
-		position = 9
+		position = 10
 	)
 	default int maxEntries()
 	{
 		return 1000;
+	}
+
+	@ConfigItem(
+		keyName = "compactHistory",
+		name = "Compact history",
+		description = "Show each history entry on one line. Hover an entry for the exact time and chat name",
+		position = 11
+	)
+	default boolean compactHistory()
+	{
+		return true;
 	}
 }

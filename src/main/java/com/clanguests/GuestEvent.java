@@ -5,7 +5,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * A single join or leave of a player in a clan chat channel.
+ * A single join or leave of a player in a clan or friends chat channel.
  */
 @Data
 @NoArgsConstructor
@@ -22,9 +22,16 @@ public class GuestEvent
 	private Type type;
 	private long timestamp;
 	private int world;
+	/**
+	 * Clan or friends chat name. Keeps its original field name so saved histories still load.
+	 */
 	private String clanName;
 	/**
 	 * True when this happened in the clan chat the local player was visiting as a guest.
 	 */
 	private boolean guestChannel;
+	/**
+	 * True when this happened in a friends chat rather than a clan chat.
+	 */
+	private boolean friendsChat;
 }
